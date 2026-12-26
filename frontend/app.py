@@ -1,4 +1,4 @@
-"""FounderLink Phase 1: premium Streamlit demo UI."""
+"""FounderLink Streamlit demo."""
 from __future__ import annotations
 
 import html
@@ -31,7 +31,7 @@ def profile_card(p):
     return f"""<article class="profile-card">
     <div class="profile-header"><span class="avatar">{name[:1]}</span><span class="chip">{role_name}</span></div>
     <h3>{name}</h3><div class="muted">{sector} · {location}</div><p>{description}</p>
-    <div class="profile-foot"><div><small>STAGE</small><b>{stage}</b></div><div><small>DEMO FUNDING</small><b>₹{amount} lakh</b></div></div>
+    <div class="profile-foot"><div><small>STAGE</small><b>{stage}</b></div><div><small>{("ASK" if role_name == "Founder" else "LIMIT")}</small><b>₹{amount}L</b></div></div>
     </article>"""
 
 with st.sidebar:
@@ -41,7 +41,7 @@ with st.sidebar:
     st.markdown('<div class="sidebar-heading">WORKSPACE</div>', unsafe_allow_html=True)
     if "page" not in st.session_state:
         st.session_state.page = "Overview"
-    for route, title in [("Overview", "◫  Overview"), ("Discovery", "⌕  Discovery"), ("Pitch Studio", "✎  Pitch Studio")]:
+    for route, title in [("Overview", "Overview"), ("Discovery", "Discovery"), ("Pitch Studio", "Pitch Studio")]:
         st.button(title, key="nav_"+route, type="primary" if st.session_state.page == route else "secondary", use_container_width=True, on_click=select_page, args=(route,))
     st.markdown('<div class="sidebar-note"><i class="pulse"></i> DEMO ENVIRONMENT<small>Fictional accounts and sample profiles. No actual verification or investment transactions.</small></div>', unsafe_allow_html=True)
 
@@ -67,28 +67,91 @@ investors = [p for p in profiles if p.get("role") == "Investor"]
 sectors = sorted({p.get("sector", "Other") for p in profiles})
 st.markdown('<div class="topbar"><span><i class="pulse"></i> FOUNDERLINK WORKSPACE</span><span>HACKATHON MVP · SAMPLE DATA</span></div>', unsafe_allow_html=True)
 
+saved = st.session_state.setdefault("saved_" + role, set())
+
+
+def toggle_saved(name):
+    saved.symmetric_difference_update({name})
+
+
+def show_profile(p, context):
+    st.markdown(profile_card(p), unsafe_allow_html=True)
+    if role != "Admin":
+        name = p["name"]
+        st.button("Remove from shortlist" if name in saved else "Save to shortlist",
+                  key=context + name, on_click=toggle_saved, args=(name,))
+
+
+def open_example(p, ask):
+    st.session_state.update(page="Pitch Studio", source_text=p["description"],
+                            sector_input=p["sector"], stage_input=p["stage"],
+                            ask_input=float(ask))
+    for key in ("ai_pitch", "matches", "match_inputs"):
+        st.session_state.pop(key, None)
+
+
 if st.session_state.page == "Overview":
-    st.markdown("""<section class="hero"><div class="hero-copy"><div class="hero-kicker"><i class="pulse"></i> INDIA'S NEXT GENERATION OF IDEAS</div>
-    <h1>Big ideas deserve<br><em>the right connections.</em></h1>
-    <p>From emerging founders to aligned investors. Discover people, shape your pitch, and take the first step toward what comes next.</p>
-    <div class="hero-steps"><span>01 / DISCOVER</span><span>02 / PITCH</span><span>03 / CONNECT</span></div></div>
-    <div class="hero-art" aria-hidden="true"><div class="ring ring-one"></div><div class="ring ring-two"></div><div class="core">✦</div><span class="satellite satellite-one">F</span><span class="satellite satellite-two">I</span></div></section>""", unsafe_allow_html=True)
-    metrics = [("DEMO FOUNDERS",len(founders),"Businesses in this prototype"),("DEMO INVESTORS",len(investors),"Potential connections"),("MARKET SECTORS",len(sectors),"Represented in profiles")]
-    st.markdown('<div class="metrics">'+"".join(f'<div class="metric-card"><small>{esc(label)}</small><strong>{n:02d}</strong><p>{esc(note)}</p></div>' for label,n,note in metrics)+'</div>',unsafe_allow_html=True)
-    st.markdown(f'<div class="section-heading"><span>YOUR WORKSPACE</span><h2>Welcome, {esc(role)}</h2><p>A focused place to explore your next opportunity.</p></div>',unsafe_allow_html=True)
-    if role == "Founder":
-        st.markdown('<div class="feature-grid"><article class="feature"><div class="feature-icon">⌕</div><h3>Find the right investor</h3><p>Browse investors by sector, location and interests.</p><small>EXPLORE OPPORTUNITIES →</small></article><article class="feature"><div class="feature-icon">✎</div><h3>Make your pitch count</h3><p>Craft and download a structured business pitch.</p><small>START BUILDING →</small></article></div>',unsafe_allow_html=True)
-        left,right = st.columns(2)
+    if role == "Founder" and founders and investors:
+        st.markdown('<div class="intro"><h1>Find your investor fit</h1>'
+                    '<p>Try a sample business or bring your own pitch.</p></div>',
+                    unsafe_allow_html=True)
+        left, right = st.columns([1.25, 1])
         with left:
-            if st.button("Explore investors →",type="primary",use_container_width=True): navigate("Discovery")
+            choice = st.selectbox("Sample business", [p["name"] for p in founders])
+            example = next(p for p in founders if p["name"] == choice)
         with right:
-            if st.button("Create a pitch →",use_container_width=True): navigate("Pitch Studio")
-    elif role == "Investor":
-        st.markdown('<div class="feature-grid"><article class="feature"><div class="feature-icon">◇</div><h3>Find promising founders</h3><p>Explore emerging businesses and founder stories.</p><small>DISCOVER FOUNDERS →</small></article><article class="feature"><div class="feature-icon">◎</div><h3>Explore by sector</h3><p>Filter opportunities by your interests.</p><small>FILTER THE DISCOVERY →</small></article></div>',unsafe_allow_html=True)
-        if st.button("Explore founders →",type="primary"): navigate("Discovery")
+            ask = st.number_input("Funding ask (₹ lakh)", 1, 1000000,
+                                  int(example["amount"]), key="ask_" + choice)
+        try:
+            response = requests.post(api_url + "/match", json={
+                "text": example["description"], "sector": example["sector"],
+                "stage": example["stage"], "funding": ask}, timeout=5)
+            response.raise_for_status()
+            ranked = response.json()
+        except (requests.RequestException, ValueError):
+            ranked = []
+            st.warning("Matching is temporarily unavailable. You can still draft a pitch.")
+        if ranked:
+            best = ranked[0]
+            partner = best["profile"]
+            score = int(best["score"])
+            st.markdown(f"""<section class="pair">
+            <div><small>FOUNDER</small><h2>{esc(choice)}</h2>
+            <p>{esc(example['description'])}</p><b>{esc(example['location'])} · {esc(example['stage'])} · ₹{ask}L ask</b></div>
+            <div class="dial" style="--score:{score}%"><div><strong>{score}</strong><small>OUT OF 100</small></div></div>
+            <div><small>TOP INVESTOR MATCH</small><h2>{esc(partner['name'])}</h2>
+            <p>{esc(partner['description'])}</p><b>{esc(partner['location'])} · {esc(partner['stage'])} · ₹{partner['amount']}L limit</b></div>
+            </section>""", unsafe_allow_html=True)
+            st.caption("Criteria score only. It does not predict funding.")
+        a, b = st.columns(2)
+        a.button("Create your pitch", type="primary", on_click=select_page,
+                 args=("Pitch Studio",), use_container_width=True)
+        b.button("Use sample in Pitch Studio", on_click=open_example,
+                 args=(example, ask), use_container_width=True)
+        if ranked:
+            st.subheader("Compare investors")
+            st.caption("Sector 45 · Stage 20 · Funding 25 · Shared keywords up to 10 points")
+            for item in ranked:
+                p = item["profile"]
+                gap = ask - p["amount"]
+                funding = f"₹{gap}L over limit" if gap > 0 else "Within limit"
+                st.markdown(f"""<div class="compare"><div><strong>{esc(p['name'])}</strong>
+                <p>{esc(p['sector'])} · {esc(p['stage'])} · ₹{p['amount']}L limit</p></div>
+                <span class="{'over' if gap > 0 else 'within'}">{funding}</span>
+                <b>{int(item['score'])}/100</b></div>""", unsafe_allow_html=True)
+            with st.expander("How did each investor score?"):
+                for item in ranked:
+                    st.write(item["profile"]["name"], " · ".join(item["reasons"]))
     else:
-        st.info("Read-only admin preview. Verification, moderation and analytics are planned for later phases.")
-    st.markdown('<div class="workflow"><span>HOW IT WORKS</span><div><b>01</b> Share your vision</div><div><b>02</b> Discover aligned people</div><div><b>03</b> Build relationships</div></div>',unsafe_allow_html=True)
+        st.title("Founder discovery" if role == "Investor" else "Network overview")
+        st.caption("Fictional profiles · " + str(len(founders)) + " founders · " +
+                   str(len(investors)) + " investors")
+        if role == "Admin":
+            st.info("Read-only preview. Verification and moderation are pending.")
+        st.button("Open discovery", type="primary", on_click=select_page, args=("Discovery",))
+        for col, p in zip(st.columns(2), founders[:2]):
+            with col:
+                show_profile(p, "overview")
 
 elif st.session_state.page == "Discovery":
     st.markdown('<div class="section-heading"><span>EXPLORE / PEOPLE</span><h2>Discover your next connection</h2><p>Real relationships begin with aligned interests. All profiles shown are fictional.</p></div>',unsafe_allow_html=True)
@@ -97,12 +160,16 @@ elif st.session_state.page == "Discovery":
     with c2: query = st.text_input("Search profiles",placeholder="Name, city, sector or idea…")
     target = {"Founder":"Investor","Investor":"Founder"}.get(role)
     visible = [p for p in profiles if (not target or p.get("role")==target) and (sector=="All sectors" or p.get("sector")==sector) and query.casefold() in " ".join(map(str,p.values())).casefold()]
+    if role != "Admin":
+        if st.checkbox(f"Shortlist only ({len(saved)})"):
+            visible = [p for p in visible if p["name"] in saved]
+        st.caption("Shortlists are private to this browser session and demo role.")
     st.markdown(f'<div class="result-label">SHOWING {len(visible)} DEMO PROFILE(S)</div>',unsafe_allow_html=True)
     if not visible: st.info("No matching profiles. Try another sector or search term.")
     for i in range(0,len(visible),2):
         cols = st.columns(2)
         for col,p in zip(cols,visible[i:i+2]):
-            with col: st.markdown(profile_card(p),unsafe_allow_html=True)
+            with col: show_profile(p, "discovery")
     st.caption("Demo discovery only. Messaging is planned for a later phase. Personalized matching is available in Pitch Studio.")
 
 else:
@@ -111,7 +178,7 @@ else:
         st.info("Select the Founder demo role in the sidebar to create a pitch.")
         st.stop()
 
-    st.markdown("#### AI pitch assistant")
+    st.caption("If Gemini is configured, generating a pitch sends your text to Google. Use sample data.")
     mode = st.radio("Input method", ["Type or paste", "Record voice", "Upload document"], horizontal=True)
     if mode == "Record voice":
         language = st.selectbox("Spoken language", ["Auto detect", "Hindi", "English", "Bengali", "Tamil", "Telugu", "Marathi", "Gujarati", "Kannada", "Malayalam", "Punjabi"])
@@ -158,6 +225,7 @@ else:
                     r.raise_for_status()
                     result = r.json()
                     st.session_state["ai_pitch"] = result["pitch"]
+                    st.session_state["draft_source"] = source
                     st.session_state["pitch_mode"] = result["mode"]
                 except (requests.RequestException, ValueError, KeyError):
                     st.error("Pitch generation failed. Check backend configuration.")
@@ -167,13 +235,16 @@ else:
         st.download_button("Download generated pitch", draft, "founderlink-ai-pitch.txt")
         st.markdown("#### Find aligned investors")
         a,b,d = st.columns(3)
-        with a: match_sector = st.selectbox("Business sector", sectors + ["Other"])
-        with b: match_stage = st.selectbox("Business stage", ["Seed","Early","Growth"])
-        with d: match_funding = st.number_input("Funding ask (₹ lakh)", min_value=0.0, max_value=1000000.0)
+        with a: match_sector = st.selectbox("Business sector", sorted(set(sectors) | {"Other"}), key="sector_input")
+        with b: match_stage = st.selectbox("Business stage", ["Seed","Early","Growth"], key="stage_input")
+        with d: match_funding = st.number_input("Funding ask (₹ lakh)", min_value=0.0, max_value=1000000.0, key="ask_input")
         match_inputs = (source, draft, match_sector, match_stage, match_funding)
         if st.session_state.get("match_inputs") != match_inputs:
             st.session_state.pop("matches", None)
-        if st.button("Find investor matches"):
+        changed = source != st.session_state.get("draft_source", source)
+        if changed:
+            st.warning("Your idea changed. Download any edits you want to keep, then regenerate the pitch to match.")
+        if st.button("Find investor matches", disabled=changed or not draft.strip()):
             st.session_state.pop("matches", None)
             try:
                 r = requests.post(api_url + "/match", json={"text":draft,"sector":match_sector,"stage":match_stage,"funding":match_funding}, timeout=15)
@@ -183,29 +254,28 @@ else:
             except (requests.RequestException, ValueError):
                 st.error("Matching unavailable.")
         for item in st.session_state.get("matches", []):
-            st.markdown(profile_card(item["profile"]), unsafe_allow_html=True)
+            show_profile(item["profile"], "match")
             st.progress(item["score"]/100, text=f'{item["score"]}/100 criteria score')
             st.caption(" · ".join(item["reasons"]))
         st.caption("Demo criteria score, not a probability of funding. Semantic matching is planned.")
     st.divider()
-    st.markdown("#### Manual pitch")
-    st.markdown('<div class="steps"><span class="active">01 · YOUR IDEA</span><span>02 · PREVIEW</span><span>03 · DOWNLOAD</span></div>',unsafe_allow_html=True)
-    with st.form("pitch"):
-        st.markdown("#### Tell us what you're building")
-        name=st.text_input("Business name",placeholder="e.g. GreenRoots")
-        problem=st.text_area("What problem are you solving?",placeholder="Describe what customers struggle with…")
-        solution=st.text_area("How does your solution work?",placeholder="Explain the value you create…")
-        funding=st.number_input("Funding required (₹ lakh)",min_value=0.0,step=1.0)
-        submitted=st.form_submit_button("Preview your pitch →",type="primary",use_container_width=True)
-    if submitted:
-        if not all(x.strip() for x in (name,problem,solution)):
-            st.warning("Complete all text fields.")
-        else:
-            st.session_state["pitch"]=f"{name.strip()}\n\nProblem: {problem.strip()}\n\nSolution: {solution.strip()}\n\nFunding required: ₹{funding:g} lakh"
-            st.success("Your draft is ready below.")
-    if "pitch" in st.session_state:
-        st.markdown('<div class="result-label">PITCH PREVIEW</div>',unsafe_allow_html=True)
-        st.text(st.session_state["pitch"])
-        st.download_button("Download pitch ↓",st.session_state["pitch"],"founderlink-pitch.txt",mime="text/plain",type="primary")
+    with st.expander("Write a pitch manually"):
+        with st.form("pitch"):
+            st.markdown("#### Tell us what you're building")
+            name=st.text_input("Business name",placeholder="e.g. GreenRoots")
+            problem=st.text_area("What problem are you solving?",placeholder="Describe what customers struggle with…")
+            solution=st.text_area("How does your solution work?",placeholder="Explain the value you create…")
+            funding=st.number_input("Funding required (₹ lakh)",min_value=0.0,step=1.0)
+            submitted=st.form_submit_button("Preview your pitch →",type="primary",use_container_width=True)
+        if submitted:
+            if not all(x.strip() for x in (name,problem,solution)):
+                st.warning("Complete all text fields.")
+            else:
+                st.session_state["pitch"]=f"{name.strip()}\n\nProblem: {problem.strip()}\n\nSolution: {solution.strip()}\n\nFunding required: ₹{funding:g} lakh"
+                st.success("Your draft is ready below.")
+        if "pitch" in st.session_state:
+            st.markdown('<div class="result-label">PITCH PREVIEW</div>',unsafe_allow_html=True)
+            st.text(st.session_state["pitch"])
+            st.download_button("Download pitch ↓",st.session_state["pitch"],"founderlink-pitch.txt",mime="text/plain",type="primary")
 
 st.markdown('<div class="footer"><span>✦ FounderLink <small>by Tarot Coders</small></span><span>BUILT FOR LOCAL IDEAS WITH GLOBAL AMBITION</span></div>',unsafe_allow_html=True)
