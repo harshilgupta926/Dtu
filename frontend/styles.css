@@ -33,3 +33,21 @@ input,textarea,[data-baseweb="select"]>div{background:#121f32!important;color:#f
 @media(max-width:900px){.hero{grid-template-columns:1fr;min-height:0}.hero-art{display:none}.hero h1{font-size:clamp(2.1rem,6vw,3.3rem)}}
 @media(max-width:600px){.block-container{padding:.8rem .8rem 3rem}.topbar>span:last-child{display:none}.hero{padding:1.5rem;border-radius:18px}.hero h1{font-size:2.3rem}.metrics,.feature-grid{grid-template-columns:1fr}.metric-card{padding:1rem}.metric-card strong{font-size:1.9rem}.feature{padding:1.1rem}.profile-card{min-height:auto}.steps{gap:.35rem}.steps span{font-size:.59rem}.footer>span:last-child{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.splash{display:none!important}}
+
+
+/* Correct Streamlit nested text specificity and tighten desktop spacing. */
+[data-testid="stSidebar"] [data-testid="stButton"] button {justify-content:flex-start!important;padding-inline:1rem!important;}
+[data-testid="stSidebar"] [data-testid="stButton"] button [data-testid="stMarkdownContainer"] {width:100%;text-align:left;}
+[data-testid="stSidebar"] [data-testid="stButton"] button p {color:#b1c1d5!important;text-align:left!important;}
+[data-testid="stSidebar"] [data-testid="stButton"] button[kind="primary"] p {color:#f0fff9!important;}
+.section-heading h2,.section-heading h2 span {font-size:clamp(1.65rem,3vw,2.3rem)!important;color:#f1f8ff!important;letter-spacing:-.045em!important;font-weight:750!important;line-height:1.2!important;}
+.section-heading {margin:1.35rem 0 1rem;}
+.hero {min-height:270px;padding:clamp(1.3rem,2.7vw,2.2rem);}
+.hero-art {height:220px;}
+.hero h1 {font-size:clamp(2rem,3.7vw,3.5rem);margin:.8rem 0;}
+.hero-steps {margin-top:1rem;}
+.profile-card {min-height:0;padding:1.15rem;}
+.profile-card p {min-height:0;margin-bottom:1rem;}
+.profile-card h3 {margin:.8rem 0 .3rem;}
+.profile-foot {padding-top:.7rem;}
+@media(max-width:600px){.hero{min-height:0;padding:1.2rem}.hero h1{font-size:2rem}.profile-card{padding:1rem}}
