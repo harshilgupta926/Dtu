@@ -147,6 +147,8 @@ else:
                 st.error("Could not extract this document. Use a readable PDF or PPTX under 10 MB.")
     source = st.text_area("Review or enter your idea", key="source_text", max_chars=20000, height=150)
     if st.button("Generate structured pitch", type="primary"):
+        st.session_state.pop("matches", None)
+        st.session_state.pop("match_inputs", None)
         if not source.strip():
             st.warning("Enter your idea first.")
         else:
@@ -168,11 +170,16 @@ else:
         with a: match_sector = st.selectbox("Business sector", sectors + ["Other"])
         with b: match_stage = st.selectbox("Business stage", ["Seed","Early","Growth"])
         with d: match_funding = st.number_input("Funding ask (₹ lakh)", min_value=0.0, max_value=1000000.0)
+        match_inputs = (source, draft, match_sector, match_stage, match_funding)
+        if st.session_state.get("match_inputs") != match_inputs:
+            st.session_state.pop("matches", None)
         if st.button("Find investor matches"):
+            st.session_state.pop("matches", None)
             try:
                 r = requests.post(api_url + "/match", json={"text":draft,"sector":match_sector,"stage":match_stage,"funding":match_funding}, timeout=15)
                 r.raise_for_status()
                 st.session_state["matches"] = r.json()
+                st.session_state["match_inputs"] = match_inputs
             except (requests.RequestException, ValueError):
                 st.error("Matching unavailable.")
         for item in st.session_state.get("matches", []):
