@@ -17,6 +17,9 @@ def navigate(destination):
     st.session_state.page = destination
     st.rerun()
 
+def select_page(destination):
+    st.session_state.page = destination
+
 def profile_card(p):
     name = esc(p.get("name", "Unknown"))
     sector = esc(p.get("sector", "General"))
@@ -39,7 +42,7 @@ with st.sidebar:
     if "page" not in st.session_state:
         st.session_state.page = "Overview"
     for route, title in [("Overview", "◫  Overview"), ("Discovery", "⌕  Discovery"), ("Pitch Studio", "✎  Pitch Studio")]:
-        st.button(title, key="nav_"+route, type="primary" if st.session_state.page == route else "secondary", use_container_width=True, on_click=navigate, args=(route,))
+        st.button(title, key="nav_"+route, type="primary" if st.session_state.page == route else "secondary", use_container_width=True, on_click=select_page, args=(route,))
     st.markdown('<div class="sidebar-note"><i class="pulse"></i> DEMO ENVIRONMENT<small>Fictional accounts and sample profiles. No actual verification or investment transactions.</small></div>', unsafe_allow_html=True)
 
 if not st.session_state.get("founderlink_splash_seen"):
