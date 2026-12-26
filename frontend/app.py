@@ -49,6 +49,8 @@ if not st.session_state.get("founderlink_splash_seen"):
     st.markdown('<div class="splash" aria-hidden="true"><div class="splash-inner"><div class="splash-symbol">✦</div><div class="splash-name">FounderLink</div><div class="splash-caption">WHERE IDEAS MEET OPPORTUNITY</div><div class="splash-track"><span></span></div></div></div>', unsafe_allow_html=True)
     st.session_state.founderlink_splash_seen = True
 
+api_url = os.getenv("FOUNDERLINK_API", "http://127.0.0.1:8000").rstrip("/")
+
 with st.spinner("Loading the FounderLink demo…"):
     try:
         response = requests.get(os.getenv("FOUNDERLINK_API", "http://127.0.0.1:8000").rstrip("/") + "/profiles", timeout=4)
@@ -101,13 +103,92 @@ elif st.session_state.page == "Discovery":
         cols = st.columns(2)
         for col,p in zip(cols,visible[i:i+2]):
             with col: st.markdown(profile_card(p),unsafe_allow_html=True)
-    st.caption("Demo discovery only. Actual messaging and AI match scores are not implemented yet.")
+    st.caption("Demo discovery only. Messaging is planned for a later phase. Personalized matching is available in Pitch Studio.")
 
 else:
-    st.markdown('<div class="section-heading"><span>CREATE / PITCH STUDIO</span><h2>Turn your vision into a pitch</h2><p>Structure your business idea. Voice input and AI assistance are planned for Phase 2.</p></div>',unsafe_allow_html=True)
+    st.markdown('<div class="section-heading"><span>CREATE / PITCH STUDIO</span><h2>Turn your vision into a pitch</h2><p>Structure your business idea. Create manually, speak in your language, or import a pitch document.</p></div>',unsafe_allow_html=True)
     if role != "Founder":
         st.info("Select the Founder demo role in the sidebar to create a pitch.")
         st.stop()
+
+    st.markdown("#### AI pitch assistant")
+    mode = st.radio("Input method", ["Type or paste", "Record voice", "Upload document"], horizontal=True)
+    if mode == "Record voice":
+        language = st.selectbox("Spoken language", ["Auto detect", "Hindi", "English", "Bengali", "Tamil", "Telugu", "Marathi", "Gujarati", "Kannada", "Malayalam", "Punjabi"])
+        codes = {"Hindi":"hi","English":"en","Bengali":"bn","Tamil":"ta","Telugu":"te","Marathi":"mr","Gujarati":"gu","Kannada":"kn","Malayalam":"ml","Punjabi":"pa"}
+        audio = st.audio_input("Record your business idea")
+        if audio and st.button("Transcribe recording"):
+            with st.spinner("Transcribing locally; first use may download the Whisper model…"):
+                try:
+                    params = {"language":codes[language]} if language in codes else {}
+                    r = requests.post(api_url + "/transcribe", params=params, data=audio.getvalue(), timeout=300)
+                    r.raise_for_status()
+                    st.session_state["source_text"] = r.json()["text"]
+                except (requests.RequestException, ValueError, KeyError):
+                    st.error("Transcription failed. Check backend logs and Whisper installation.")
+    elif mode == "Upload document":
+        document = st.file_uploader("Pitch document", type=["pdf","pptx"])
+        if document and st.button("Extract document text"):
+            try:
+                if document.size > 10 * 1024 * 1024:
+                    raise ValueError("Document exceeds 10 MB")
+                if document.name.lower().endswith(".pdf"):
+                    from pypdf import PdfReader
+                    reader = PdfReader(document)
+                    extracted = "\n".join(page.extract_text() or "" for page in reader.pages[:50])
+                else:
+                    from pptx import Presentation
+                    deck = Presentation(document)
+                    extracted = "\n".join(shape.text for slide in list(deck.slides)[:50] for shape in slide.shapes if shape.has_text_frame)
+                st.session_state["source_text"] = extracted[:20000]
+                if not extracted.strip():
+                    st.warning("No extractable text. Scanned documents need OCR, which is not included.")
+            except Exception:
+                st.error("Could not extract this document. Use a readable PDF or PPTX under 10 MB.")
+    source = st.text_area("Review or enter your idea", key="source_text", max_chars=20000, height=150)
+    if st.button("Generate structured pitch", type="primary"):
+        st.session_state.pop("matches", None)
+        st.session_state.pop("match_inputs", None)
+        if not source.strip():
+            st.warning("Enter your idea first.")
+        else:
+            with st.spinner("Preparing your pitch…"):
+                try:
+                    r = requests.post(api_url + "/pitch/generate", json={"text":source}, timeout=60)
+                    r.raise_for_status()
+                    result = r.json()
+                    st.session_state["ai_pitch"] = result["pitch"]
+                    st.session_state["pitch_mode"] = result["mode"]
+                except (requests.RequestException, ValueError, KeyError):
+                    st.error("Pitch generation failed. Check backend configuration.")
+    if "ai_pitch" in st.session_state:
+        st.caption("Generation mode: " + st.session_state["pitch_mode"] + ". Review all facts before sharing.")
+        draft = st.text_area("Edit generated pitch", key="ai_pitch", height=300)
+        st.download_button("Download generated pitch", draft, "founderlink-ai-pitch.txt")
+        st.markdown("#### Find aligned investors")
+        a,b,d = st.columns(3)
+        with a: match_sector = st.selectbox("Business sector", sectors + ["Other"])
+        with b: match_stage = st.selectbox("Business stage", ["Seed","Early","Growth"])
+        with d: match_funding = st.number_input("Funding ask (₹ lakh)", min_value=0.0, max_value=1000000.0)
+        match_inputs = (source, draft, match_sector, match_stage, match_funding)
+        if st.session_state.get("match_inputs") != match_inputs:
+            st.session_state.pop("matches", None)
+        if st.button("Find investor matches"):
+            st.session_state.pop("matches", None)
+            try:
+                r = requests.post(api_url + "/match", json={"text":draft,"sector":match_sector,"stage":match_stage,"funding":match_funding}, timeout=15)
+                r.raise_for_status()
+                st.session_state["matches"] = r.json()
+                st.session_state["match_inputs"] = match_inputs
+            except (requests.RequestException, ValueError):
+                st.error("Matching unavailable.")
+        for item in st.session_state.get("matches", []):
+            st.markdown(profile_card(item["profile"]), unsafe_allow_html=True)
+            st.progress(item["score"]/100, text=f'{item["score"]}/100 criteria score')
+            st.caption(" · ".join(item["reasons"]))
+        st.caption("Demo criteria score, not a probability of funding. Semantic matching is planned.")
+    st.divider()
+    st.markdown("#### Manual pitch")
     st.markdown('<div class="steps"><span class="active">01 · YOUR IDEA</span><span>02 · PREVIEW</span><span>03 · DOWNLOAD</span></div>',unsafe_allow_html=True)
     with st.form("pitch"):
         st.markdown("#### Tell us what you're building")
@@ -126,6 +207,5 @@ else:
         st.markdown('<div class="result-label">PITCH PREVIEW</div>',unsafe_allow_html=True)
         st.text(st.session_state["pitch"])
         st.download_button("Download pitch ↓",st.session_state["pitch"],"founderlink-pitch.txt",mime="text/plain",type="primary")
-    st.markdown('<div class="coming"><strong>COMING NEXT · AI PITCH STUDIO</strong><p>Multilingual speech transcription, AI pitch writing, and investor matching are not active in Phase 1.</p></div>',unsafe_allow_html=True)
 
 st.markdown('<div class="footer"><span>✦ FounderLink <small>by Tarot Coders</small></span><span>BUILT FOR LOCAL IDEAS WITH GLOBAL AMBITION</span></div>',unsafe_allow_html=True)
