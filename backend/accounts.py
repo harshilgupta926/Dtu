@@ -5,9 +5,9 @@ from uuid import UUID
 
 import requests
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
-from backend.intelligence import rank_investors
+from backend.matching import rank_matches
 
 router = APIRouter(prefix="/account", tags=["Accounts"])
 
@@ -114,6 +114,13 @@ class Profile(BaseModel):
     stage: Literal["Seed", "Early", "Growth"]
     amount: float = Field(gt=0, le=1000000)
     description: str = Field(min_length=1, max_length=2000)
+    minimum_amount: float = Field(default=0, ge=0, le=1000000)
+
+    @model_validator(mode="after")
+    def ticket_range(self):
+        if self.minimum_amount > self.amount or (self.role == "Founder" and self.minimum_amount != 0):
+            raise ValueError("Invalid investor ticket range")
+        return self
 
 
 @router.put("/profile")
@@ -189,9 +196,9 @@ def remove_shortlist(target: UUID, user=Depends(identity)):
 @router.get("/match")
 def match(user=Depends(identity)):
     p = own_profile(user)
-    if not p or p["role"] != "Founder":
-        raise HTTPException(403, "Founder account required.")
-    return rank_investors(directory(user), p["description"], p["sector"], p["stage"], p["amount"])
+    if user["admin"] or not p:
+        raise HTTPException(403, "Member profile required.")
+    return rank_matches(p, directory(user))
 
 
 class Review(BaseModel):
@@ -218,3 +225,98 @@ def review(target: UUID, data: Review, user=Depends(identity)):
     if not result:
         raise HTTPException(409, "Profile is no longer pending.")
     return result[0]
+
+
+def member(user):
+    if user["admin"]:
+        raise HTTPException(403, "Member access required.")
+
+
+@router.get("/contact")
+def contact(user=Depends(identity)):
+    member(user)
+    rows = table("GET", "fl_contacts", user, params={"user_id":"eq."+user["id"]})
+    return rows[0] if rows else None
+
+
+@router.put("/contact")
+def enable_contact(user=Depends(identity)):
+    member(user)
+    if not own_profile(user) or not user["email"]:
+        raise HTTPException(403, "Create a profile first.")
+    existing = contact(user)
+    if existing:
+        table("PATCH", "fl_contacts", user, params={"user_id":"eq."+user["id"]},
+              json={"email":user["email"]}, headers={"Prefer":"return=minimal"})
+    else:
+        table("POST", "fl_contacts", user, json={"user_id":user["id"],"email":user["email"]},
+              headers={"Prefer":"return=minimal"})
+    return {"ok":True}
+
+
+@router.delete("/contact")
+def disable_contact(user=Depends(identity)):
+    member(user)
+    table("DELETE", "fl_contacts", user, params={"user_id":"eq."+user["id"]})
+    return {"ok":True}
+
+
+@router.get("/connections")
+def connections(user=Depends(identity)):
+    member(user)
+    rows = table("GET", "fl_connections", user, params={
+        "or": f'(founder_id.eq.{user["id"]},investor_id.eq.{user["id"]})',
+        "order":"updated_at.desc"})
+    peers = {p["id"]:p for p in directory(user)}
+    # RLS is the authority: peers' contacts are invisible until both accept and remain approved.
+    contacts = {r["user_id"]:r["email"] for r in table("GET","fl_contacts",user)}
+    result = []
+    for row in rows:
+        peer_id = row["investor_id"] if row["founder_id"] == user["id"] else row["founder_id"]
+        result.append({**row, "peer_id":peer_id, "peer":peers.get(peer_id),
+                       "incoming":row["requester_id"] != user["id"],
+                       "contact_email":contacts.get(peer_id) if row["status"] == "accepted" and peer_id in peers else None})
+    return result
+
+
+@router.post("/connections/{target}")
+def request_connection(target: UUID, user=Depends(identity)):
+    member(user)
+    p = own_profile(user)
+    if not p or p["status"] != "approved" or str(target) == user["id"]:
+        raise HTTPException(403, "An approved profile is required.")
+    peer = next((r for r in directory(user) if r["id"] == str(target) and r["role"] != p["role"]), None)
+    if not peer:
+        raise HTTPException(404, "Approved counterpart not found.")
+    if not contact(user):
+        raise HTTPException(409, "Enable contact sharing in Connections first.")
+    founder, investor = (p, peer) if p["role"] == "Founder" else (peer, p)
+    table("POST", "fl_connections", user, json={"founder_id":founder["id"],"investor_id":investor["id"],
+          "requester_id":user["id"]}, headers={"Prefer":"return=minimal"})
+    return {"ok":True}
+
+
+class ConnectionAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["accepted","declined","withdrawn","revoked"]
+
+
+@router.patch("/connections/{connection_id}")
+def change_connection(connection_id: UUID, data: ConnectionAction, user=Depends(identity)):
+    member(user)
+    rows = table("GET", "fl_connections", user, params={"id":"eq."+str(connection_id)})
+    if not rows or user["id"] not in (rows[0]["founder_id"], rows[0]["investor_id"]):
+        raise HTTPException(404, "Connection not found.")
+    row = rows[0]
+    outgoing = row["requester_id"] == user["id"]
+    allowed = ({"withdrawn"} if outgoing else {"accepted","declined"}) if row["status"] == "pending" else {"revoked"} if row["status"] == "accepted" else set()
+    if data.status not in allowed:
+        raise HTTPException(409, "This connection action is not available.")
+    if data.status == "accepted" and not contact(user):
+        raise HTTPException(409, "Enable contact sharing first.")
+    updated = table("PATCH", "fl_connections", user,
+                    params={"id":"eq."+str(connection_id),"status":"eq."+row["status"]},
+                    json={"status":data.status}, headers={"Prefer":"return=representation"})
+    if not updated:
+        raise HTTPException(409, "Connection changed. Refresh and try again.")
+    return {"ok":True}
