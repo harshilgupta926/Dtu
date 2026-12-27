@@ -66,3 +66,50 @@ input,textarea,[data-baseweb="select"]>div{background:#121f32!important;color:#f
 .dial{grid-row:1}.pair>div:last-child{grid-column:1/-1}
 }
 .compare {margin-bottom:.6rem}.intro p{margin-bottom:.65rem}.pair{margin-bottom:.5rem}
+
+/* Account workspace */
+.st-key-auth_shell {max-width:1100px;margin:clamp(1rem,5vh,4rem) auto 0;animation:rise .35s ease both}
+.auth-intro {padding:clamp(1.3rem,3vw,2.8rem);min-height:470px;border:1px solid #294355;border-radius:24px;background:radial-gradient(ellipse at 0% 0%,#23585c60,transparent 66%),linear-gradient(135deg,#102538,#0f192a);overflow:hidden}
+.auth-mark {width:54px;height:54px;display:grid;place-items:center;margin-bottom:1.6rem;border:1px solid #7ce6bd55;border-radius:16px;color:var(--mint);font-size:1.9rem;background:#7ce6bd0e}
+.auth-intro h1 {font-size:clamp(2rem,3.3vw,3.3rem);line-height:1.07;letter-spacing:-.055em;font-weight:800;padding:0;margin:0 0 .85rem}
+.auth-intro em {color:var(--mint);font-style:normal}
+.auth-intro p {font-size:1rem;color:#bbcadc;line-height:1.6;margin-bottom:1.7rem}
+.auth-benefit {display:flex;align-items:center;gap:.9rem;border-top:1px solid var(--line);padding:.85rem 0}
+.auth-benefit>span {display:grid;place-items:center;border:1px solid #7ce6bd30;border-radius:12px;width:36px;height:36px;flex:none;color:var(--mint);font-size:1.1rem;background:#7ce6bd0a}
+.auth-benefit strong,.auth-benefit small {display:block}
+.auth-benefit strong {color:#e9f4ff;font-size:.91rem}.auth-benefit small {color:#aebed2;font-size:.78rem;line-height:1.45;margin-top:.2rem}
+.st-key-auth_card {padding:clamp(1.2rem,2.6vw,2.2rem);border:1px solid var(--line);border-radius:24px;background:#101b2d;box-shadow:0 20px 50px #0002;min-width:0}
+.st-key-auth_card [data-testid="stForm"] {padding:0;background:transparent;border:0}
+.st-key-auth_card [data-testid="stFormSubmitButton"] button {min-height:46px}
+.live-heading h1 {font-size:clamp(1.75rem,3vw,2.7rem);letter-spacing:-.05em;padding:.1rem 0 .3rem;font-weight:800;line-height:1.18}
+.live-heading p {color:#a6b8cf;font-size:.93rem;margin:.4rem 0 1rem;line-height:1.55}
+.st-key-auth_card .live-heading h1 {font-size:clamp(1.45rem,2.4vw,2rem)}
+.live-foot {max-width:1100px;margin:1rem auto;color:#8fa6bc;font-size:.75rem;text-align:center}
+.live-account {display:flex;gap:.8rem;align-items:center;border:1px solid var(--line);border-radius:14px;background:#111e30;padding:.8rem;overflow:hidden}
+.live-account>div {min-width:0}.live-account strong,.live-account small {display:block;overflow-wrap:anywhere}
+.live-account strong{font-size:.86rem;color:#edf6ff}.live-account small{font-size:.71rem;color:#a0b7cd;margin-top:.25rem}
+.live-account .avatar{width:36px;height:36px;flex:none;border-radius:10px;font-size:1rem}
+.live-status{display:flex;align-items:flex-start;gap:.85rem;padding:1.05rem 1.2rem;border:1px solid #5a789b55;background:#15263a;border-radius:15px}
+.live-status .status-dot{width:10px;height:10px;background:#9db8d5;border-radius:50%;flex:none;margin-top:.45rem}
+.live-status strong{font-size:.94rem}.live-status p{font-size:.82rem;color:#b6c8dc;margin:.25rem 0 0;line-height:1.5}
+.live-status.approved{border-color:#7ce6bd55;background:#12332e}.live-status.approved .status-dot{background:#7ce6bd}
+.live-status.pending{border-color:#eeb16c55;background:#332b24}.live-status.pending .status-dot{background:#f0bd79}
+.live-status.rejected{border-color:#ff818155;background:#38232c}.live-status.rejected .status-dot{background:#ff9696}
+.live-person{padding:.35rem .15rem;overflow-wrap:anywhere}
+.person-top{display:flex;justify-content:space-between;align-items:center;gap:.75rem}
+.live-person h3{font-size:1.23rem;letter-spacing:-.02em;margin:.75rem 0 .25rem;padding:0}
+.person-meta{font-size:.79rem;color:#adc1d9;margin:0 0 .7rem}
+.person-description{font-size:.91rem;color:#bfcee0;line-height:1.55;white-space:pre-wrap;min-height:2.6rem}
+.person-details{display:grid;grid-template-columns:1fr 1fr;gap:.85rem;padding-top:.7rem;border-top:1px solid var(--line)}
+.person-details small{display:block;color:#a7bad0;font-size:.72rem}.person-details strong{display:block;font-size:.9rem;margin-top:.3rem}
+@media(max-width:768px){
+ .st-key-auth_shell{margin:0 auto}
+ .auth-intro{min-height:0;padding:1.1rem 1.25rem}.auth-mark{width:40px;height:40px;font-size:1.3rem;margin-bottom:.6rem}
+ .auth-intro h1{font-size:2rem}.auth-intro p{font-size:.84rem;margin:0}
+ .auth-benefit{display:none}.st-key-auth_card{padding:1.1rem}
+}
+
+/* Keep the first account card clear of the mobile Streamlit toolbar. */
+@media(max-width:768px){
+ .block-container:has(.st-key-auth_shell){padding-top:4.25rem}
+}
