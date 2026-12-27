@@ -53,3 +53,6 @@ async def speech(request: Request, language: str | None = None):
         return await run_in_threadpool(transcribe, bytes(data), language)
     except Exception:
         raise HTTPException(503, "Transcription unavailable; check Whisper installation and model download.")
+
+from backend.accounts import router as accounts_router
+app.include_router(accounts_router)

@@ -10,6 +10,12 @@ import streamlit as st
 st.set_page_config(page_title="FounderLink · Where ideas meet opportunity", page_icon="✦", layout="wide")
 st.markdown("<style>" + (Path(__file__).parent / "styles.css").read_text(encoding="utf-8") + "</style>", unsafe_allow_html=True)
 
+from frontend.live import render as render_live, switch_workspace
+
+if st.session_state.get("live_workspace"):
+    render_live(os.getenv("FOUNDERLINK_API", "http://127.0.0.1:8000").rstrip("/"))
+    st.stop()
+
 def esc(value):
     return html.escape(str(value), quote=True)
 
@@ -43,6 +49,7 @@ with st.sidebar:
         st.session_state.page = "Overview"
     for route, title in [("Overview", "Overview"), ("Discovery", "Discovery"), ("Pitch Studio", "Pitch Studio")]:
         st.button(title, key="nav_"+route, type="primary" if st.session_state.page == route else "secondary", use_container_width=True, on_click=select_page, args=(route,))
+    st.button("Open account workspace", on_click=switch_workspace, args=(True,), use_container_width=True)
     st.markdown('<div class="sidebar-note"><i class="pulse"></i> DEMO ENVIRONMENT<small>Fictional accounts and sample profiles. No actual verification or investment transactions.</small></div>', unsafe_allow_html=True)
 
 if not st.session_state.get("founderlink_splash_seen"):
