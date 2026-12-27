@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
 from backend.matching import rank_matches
+from backend.password_security import is_exposed, PasswordCheckUnavailable
 
 router = APIRouter(prefix="/account", tags=["Accounts"])
 
@@ -58,6 +59,14 @@ def config():
 
 @router.post("/signup")
 def signup(data: Credentials):
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    try:
+        exposed = is_exposed(data.password)
+    except PasswordCheckUnavailable:
+        raise HTTPException(503, "Password safety check temporarily unavailable. Try registering again later.") from None
+    if exposed:
+        raise HTTPException(400, "This password appears in known data breaches. Choose a different, unique password.")
     result = call("POST", "/auth/v1/signup", json=data.model_dump())
     return session_result(result)
 

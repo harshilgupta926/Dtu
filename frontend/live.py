@@ -104,7 +104,7 @@ def login_screen(base):
                 if st.session_state.get("confirmation_sent"):
                     st.success("Check your inbox or spam for the confirmation link, then choose Sign in.")
                 elif mode == "Register":
-                    st.caption("You will confirm your email before signing in.")
+                    st.caption("New passwords are checked against known data breaches before registration. Only a short hash prefix is shared with the password-check service. Confirm your email before signing in.")
                 else:
                     st.caption("New here? Choose Register above.")
     st.markdown('<div class="live-foot">FounderLink · Team Tarot Coders</div>', unsafe_allow_html=True)
