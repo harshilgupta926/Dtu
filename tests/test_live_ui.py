@@ -47,7 +47,7 @@ class LiveUITests(unittest.TestCase):
                 return {"email":"example@example.invalid", "admin":False, "profile":profile}
             if path.endswith("/draft"):
                 return {"source":"Farm idea","draft":"Initial pitch"}
-            if path.endswith("/shortlist"):
+            if path.endswith("/shortlist") or path.endswith("/connections"):
                 return []
             if path.endswith("/directory"):
                 return [dict(profile,id="investor1",role="Investor",name="Demo Investor",status="approved",amount=30)]
@@ -71,3 +71,36 @@ class LiveUITests(unittest.TestCase):
             a.radio[0].set_value("Discovery").run()
             self.assertFalse(a.exception)
             self.assertTrue(any("Demo Investor" in m.value for m in a.markdown))
+
+    def test_connection_dashboard(self):
+        profile = dict(id="investor1", role="Investor", name="Capital", sector="Agriculture",
+                       location="Remote", stage="Seed", amount=50, description="Farm funding", status="approved")
+        peer = dict(profile,id="founder1",role="Founder",name="Farm")
+        row = dict(id="connection1",peer_id="founder1",peer=peer,status="pending",incoming=True,contact_email=None)
+        actions = []
+        def reply(base, method, path, *args, **kwargs):
+            if path.endswith("/config"):
+                return {"enabled":True}
+            if path.endswith("/me"):
+                return {"email":"investor@example.invalid","admin":False,"profile":profile}
+            if path.endswith("/contact"):
+                return {"email":"investor@example.invalid"}
+            if path.endswith("/connections"):
+                return [row]
+            if path.endswith("/connection1"):
+                actions.append(args[0])
+                row.update(status="accepted", contact_email="founder@example.invalid")
+                return {"ok":True}
+            return []
+        with patch("frontend.live.api", side_effect=reply):
+            a = AppTest.from_file(str(P))
+            a.session_state["live_workspace"] = True
+            a.session_state["live_session"] = {"access_token":"test"}
+            a.run()
+            a.radio[0].set_value("Connections").run()
+            self.assertFalse(a.exception)
+            self.assertFalse(any("Shared email:" in t.value for t in a.text))
+            next(b for b in a.button if b.label=="Accept").click().run()
+            self.assertFalse(a.exception)
+            self.assertEqual(actions,[{"status":"accepted"}])
+            self.assertTrue(any("Shared email: founder@example.invalid" in t.value for t in a.text))

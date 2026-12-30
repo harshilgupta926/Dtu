@@ -48,3 +48,15 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(len(a.session_state["saved_Founder"]), 1)
         self.click("Remove from shortlist")
         self.assertFalse(a.session_state["saved_Founder"])
+
+
+    def test_handshake_demo(self):
+        a = self.app
+        a.button(key="nav_Handshake Demo").click().run()
+        self.click("Send simulated request")
+        self.assertFalse(any("Accept simulated request" == b.label for b in a.button))
+        next(w for w in a.selectbox if w.label=="Demo role").set_value("Investor").run()
+        self.click("Accept simulated request")
+        self.assertTrue(any("demo-founder@example.invalid" in t.value for t in a.text))
+        self.click("Revoke simulated connection")
+        self.assertFalse(any("demo-founder@example.invalid" in t.value for t in a.text))

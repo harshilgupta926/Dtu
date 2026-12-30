@@ -47,7 +47,7 @@ with st.sidebar:
     st.markdown('<div class="sidebar-heading">WORKSPACE</div>', unsafe_allow_html=True)
     if "page" not in st.session_state:
         st.session_state.page = "Overview"
-    for route, title in [("Overview", "Overview"), ("Discovery", "Discovery"), ("Pitch Studio", "Pitch Studio")]:
+    for route, title in [("Overview", "Overview"), ("Discovery", "Discovery"), ("Handshake Demo", "Handshake Demo"), ("Pitch Studio", "Pitch Studio")]:
         st.button(title, key="nav_"+route, type="primary" if st.session_state.page == route else "secondary", use_container_width=True, on_click=select_page, args=(route,))
     st.button("Open account workspace", on_click=switch_workspace, args=(True,), use_container_width=True)
     st.markdown('<div class="sidebar-note"><i class="pulse"></i> DEMO ENVIRONMENT<small>Fictional accounts and sample profiles. No actual verification or investment transactions.</small></div>', unsafe_allow_html=True)
@@ -177,7 +177,67 @@ elif st.session_state.page == "Discovery":
         cols = st.columns(2)
         for col,p in zip(cols,visible[i:i+2]):
             with col: show_profile(p, "discovery")
-    st.caption("Demo discovery only. Messaging is planned for a later phase. Personalized matching is available in Pitch Studio.")
+    st.caption("Try the simulated mutual connection in Handshake Demo. Personalized matching is available in Pitch Studio.")
+
+elif st.session_state.page == "Handshake Demo":
+    from backend.matching import rank_matches
+    st.markdown('<div class="intro"><h1>Secure handshake</h1><p>Experience both sides of a connection using fictional sample profiles.</p></div>', unsafe_allow_html=True)
+    st.info("Simulation only. No account, message or actual contact information is used.")
+    if role == "Admin":
+        st.info("Choose Founder or Investor in the sidebar to participate.")
+    elif founders and investors:
+        a, b = st.columns(2)
+        founder_name = a.selectbox("Sample founder", [p["name"] for p in founders])
+        investor_name = b.selectbox("Sample investor", [p["name"] for p in investors])
+        founder = dict(next(p for p in founders if p["name"] == founder_name), id=founder_name, status="approved")
+        investor = dict(next(p for p in investors if p["name"] == investor_name), id=investor_name, status="approved")
+        match = rank_matches(founder, [investor])[0]
+        with a:
+            st.markdown(profile_card(founder), unsafe_allow_html=True)
+        with b:
+            st.markdown(profile_card(investor), unsafe_allow_html=True)
+        st.progress(match["score"]/100, text=f'{match["score"]:g}% criteria match')
+        st.caption(" · ".join(match["reasons"]))
+        if match["funding_compatible"]:
+            st.success("Funding range aligned")
+        else:
+            st.warning("Funding range not aligned")
+        pairs = st.session_state.setdefault("demo_handshakes", {})
+        pair = (founder_name, investor_name)
+        record = pairs.get(pair, {"status":"new","sender":None})
+        status = record["status"]
+        st.subheader("Connection status")
+        st.markdown("**" + status.title() + "**")
+        if status == "new":
+            if st.button("Send simulated request", type="primary", use_container_width=True):
+                pairs[pair] = {"status":"pending","sender":role}
+                st.rerun()
+        elif status == "pending":
+            st.warning("Contact details locked until the other side accepts.")
+            if record["sender"] == role:
+                st.caption("Switch to the other role using the sidebar to respond.")
+                if st.button("Withdraw simulated request"):
+                    pairs[pair] = dict(record,status="withdrawn")
+                    st.rerun()
+            else:
+                c,d = st.columns(2)
+                if c.button("Accept simulated request",type="primary"):
+                    pairs[pair] = dict(record,status="accepted")
+                    st.rerun()
+                if d.button("Decline simulated request"):
+                    pairs[pair] = dict(record,status="declined")
+                    st.rerun()
+        elif status == "accepted":
+            st.success("Mutual handshake complete. Sample contact unlocked.")
+            st.text("demo-founder@example.invalid" if role == "Investor" else "demo-investor@example.invalid")
+            if st.button("Revoke simulated connection"):
+                pairs[pair] = dict(record,status="revoked")
+                st.rerun()
+        else:
+            st.caption("Contact details locked.")
+        if st.button("Reset this simulation"):
+            pairs.pop(pair,None)
+            st.rerun()
 
 else:
     st.markdown('<div class="section-heading"><span>CREATE / PITCH STUDIO</span><h2>Turn your vision into a pitch</h2><p>Structure your business idea. Create manually, speak in your language, or import a pitch document.</p></div>',unsafe_allow_html=True)

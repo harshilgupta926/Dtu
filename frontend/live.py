@@ -104,7 +104,7 @@ def login_screen(base):
                 if st.session_state.get("confirmation_sent"):
                     st.success("Check your inbox or spam for the confirmation link, then choose Sign in.")
                 elif mode == "Register":
-                    st.caption("You will confirm your email before signing in.")
+                    st.caption("New passwords are checked against known data breaches before registration. Only a short hash prefix is shared with the password-check service. Confirm your email before signing in.")
                 else:
                     st.caption("New here? Choose Register above.")
     st.markdown('<div class="live-foot">FounderLink · Team Tarot Coders</div>', unsafe_allow_html=True)
@@ -149,7 +149,7 @@ def render(base):
                             st.toast("Review saved.")
                             st.rerun()
             return
-        nav = st.sidebar.radio("Workspace", ["My profile", "Discovery", "Pitch Studio"] if profile and profile["role"] == "Founder" else ["My profile", "Discovery"])
+        nav = st.sidebar.radio("Workspace", ["My profile", "Discovery", "Connections", "Pitch Studio"] if profile and profile["role"] == "Founder" else ["My profile", "Discovery", "Connections"])
         if not profile or nav == "My profile":
             heading("Your business profile", "Manage the public details that other members can discover.")
             status_panel(profile)
@@ -169,12 +169,17 @@ def render(base):
                 a, b = st.columns(2)
                 stage = a.selectbox("Funding stage", stages, index=stages.index(p.get("stage","Seed")))
                 amount = b.number_input("Funding ask / investor limit (₹ lakh)", min_value=0.01, max_value=1000000.0, value=float(p.get("amount",25)))
+                minimum_amount = st.number_input("Minimum ticket (₹ lakh)", min_value=0.0, max_value=1000000.0, value=float(p.get("minimum_amount",0)), help="Investors only; founders leave this at zero.")
+                st.caption("Investors may enter Remote, Anywhere or Remote-friendly as their location.")
                 description = st.text_area("Public business summary or investment interests", p.get("description",""), max_chars=2000, height=130)
                 st.caption("Keep sensitive information and contact details out of your public summary.")
                 submit = st.form_submit_button("Submit for review", type="primary", use_container_width=True)
             if submit:
-                api(base, "PUT", "/account/profile", dict(role=role,name=name,sector=sector,location=location,stage=stage,amount=amount,description=description))
+                api(base, "PUT", "/account/profile", dict(role=role,name=name,sector=sector,location=location,stage=stage,amount=amount,minimum_amount=minimum_amount if role == "Investor" else 0,description=description))
                 st.rerun()
+            return
+        if nav == "Connections":
+            render_connections(base, profile, me["email"])
             return
         if nav == "Pitch Studio":
             heading("Pitch Studio", "Your private workspace for preparing and saving an investor pitch.")
@@ -203,13 +208,20 @@ def render(base):
         saved = {s["target_id"] for s in api(base,"GET","/account/shortlist")}
         opposite = "Investor" if profile["role"] == "Founder" else "Founder"
         candidates = [p for p in api(base,"GET","/account/directory") if p["role"] == opposite]
-        scores = {}
-        if profile["role"] == "Founder":
-            scores = {r["profile"]["id"]:r for r in api(base,"GET","/account/match")}
-            candidates.sort(key=lambda p: -scores.get(p["id"],{}).get("score",0))
-        c1, c2 = st.columns(2)
+        matches = api(base,"GET","/account/match")
+        scores = {r["profile"]["id"]:r for r in matches}
+        order = {r["profile"]["id"]:idx for idx,r in enumerate(matches)}
+        candidates.sort(key=lambda p: order.get(p["id"],len(order)))
+        connections = api(base,"GET","/account/connections")
+        states = {c["peer_id"]:c for c in connections}
+        opted_in = bool(api(base,"GET","/account/contact"))
+        incoming = sum(c["incoming"] and c["status"] == "pending" for c in connections)
+        if incoming:
+            st.info(f"{incoming} incoming connection request(s). Open Connections to respond.")
+        c1, c2, c3 = st.columns(3)
         c1.metric("Reviewed profiles", len(candidates))
         c2.metric("Saved profiles", sum(p["id"] in saved for p in candidates))
+        c3.metric("Funding fit", sum(r["funding_compatible"] for r in matches))
         query = st.text_input("Search by name, sector or city", placeholder="Search profiles…").strip().casefold()
         only_saved = st.checkbox("Shortlist only")
         visible = [p for p in candidates if query in (" ".join([p["name"],p["sector"],p["location"]])).casefold() and (not only_saved or p["id"] in saved)]
@@ -224,14 +236,87 @@ def render(base):
                     item = scores[p["id"]]
                     st.progress(item["score"]/100, text=f'{item["score"]}/100 criteria score')
                     st.caption(" · ".join(item["reasons"]))
-                    if p["amount"] < profile["amount"]:
-                        st.warning("Funding ask exceeds this investor's stated limit.")
+                    if item["funding_compatible"]:
+                        st.success("Funding range aligned")
+                    else:
+                        st.warning("Funding ask is outside the stated investor range.")
                 is_saved = p["id"] in saved
                 if st.button("Remove from shortlist" if is_saved else "Save to shortlist", key="save_"+p["id"], use_container_width=True):
                     api(base,"DELETE" if is_saved else "PUT","/account/shortlist/"+p["id"])
                     st.rerun()
+                connection = states.get(p["id"])
+                if connection:
+                    st.caption("Connection: " + connection["status"].title())
+                elif st.button("Request connection", key="connect_"+p["id"], type="primary", use_container_width=True, disabled=not opted_in or profile["status"] != "approved"):
+                    api(base,"POST","/account/connections/"+p["id"])
+                    st.toast("Connection request sent.")
+                    st.rerun()
+        if not opted_in:
+            st.caption("Enable contact sharing in Connections to request a secure handshake.")
     except WorkspaceError as exc:
         st.error(str(exc))
+
+
+
+def render_connections(base, profile, email):
+    heading("Connections", "Manage requests and mutual handshakes. Your contact stays private until a connection is accepted.")
+    consent = api(base,"GET","/account/contact")
+    with st.container(border=True):
+        st.subheader("Contact privacy")
+        if consent:
+            st.success("Contact sharing enabled for accepted connections.")
+            if st.button("Disable contact sharing", use_container_width=True):
+                api(base,"DELETE","/account/contact")
+                st.rerun()
+        else:
+            st.caption("Opt in to share your sign-in email with mutually accepted connections only.")
+            st.text(email)
+            if st.button("Enable contact sharing", type="primary", use_container_width=True):
+                api(base,"PUT","/account/contact")
+                st.rerun()
+        st.caption("Disabling sharing or revoking a connection removes future access. Previously disclosed details cannot be recalled.")
+    if st.button("Refresh connections"):
+        st.rerun()
+    rows = api(base,"GET","/account/connections")
+    incoming = [r for r in rows if r["status"] == "pending" and r["incoming"]]
+    outgoing = [r for r in rows if r["status"] == "pending" and not r["incoming"]]
+    accepted = [r for r in rows if r["status"] == "accepted"]
+    closed = [r for r in rows if r["status"] in ("declined","withdrawn","revoked")]
+    a,b,c = st.columns(3)
+    a.metric("Incoming requests",len(incoming))
+    b.metric("Sent requests",len(outgoing))
+    c.metric("Connected",len(accepted))
+    tab_groups = [("Incoming",incoming),("Sent",outgoing),("Connected",accepted),("Closed",closed)]
+    for tab, (label, group) in zip(st.tabs([x[0] for x in tab_groups]),tab_groups):
+        with tab:
+            if not group:
+                st.info("No " + label.lower() + " connections.")
+            for row in group:
+                iname = row["id"]
+                peer = row.get("peer")
+                with st.container(border=True):
+                    if peer:
+                        show(peer)
+                    else:
+                        st.write("Profile currently unavailable")
+                    st.caption("Status: " + row["status"].title())
+                    if row.get("contact_email"):
+                        st.text("Shared email: " + row["contact_email"])
+                    elif row["status"] == "accepted":
+                        st.caption("Contact unavailable: profile review or contact sharing is inactive.")
+                    if row["status"] == "pending":
+                        actions = [("Accept","accepted"),("Decline","declined")] if row["incoming"] else [("Withdraw","withdrawn")]
+                    elif row["status"] == "accepted":
+                        actions = [("Revoke connection","revoked")]
+                    else:
+                        actions = []
+                    for col, (button, status) in zip(st.columns(max(1,len(actions))),actions):
+                        disabled = status == "accepted" and (not consent or not peer or profile["status"] != "approved")
+                        if col.button(button,key=iname+status,disabled=disabled,type="primary" if status=="accepted" else "secondary",use_container_width=True):
+                            api(base,"PATCH","/account/connections/"+iname,{"status":status})
+                            st.toast("Connection updated.")
+                            st.rerun()
+    st.caption("Requests and status changes refresh when you open this page or select Refresh. No push notifications yet.")
 
 
 def show(p):
@@ -241,10 +326,12 @@ def show(p):
     location = escape(str(p["location"]))
     stage = escape(str(p["stage"]))
     amount = escape(str(p["amount"]))
+    if p["role"] == "Investor":
+        amount = escape(str(p.get("minimum_amount",0))) + "–" + amount
     description = escape(str(p["description"]))
     st.markdown(f"""<article class="live-person">
       <div class="person-top"><span class="avatar">{name[:1]}</span><span class="chip">{role}</span></div>
       <h3>{name}</h3><p class="person-meta">{sector} · {location}</p>
       <p class="person-description">{description}</p>
-      <div class="person-details"><div><small>Stage</small><strong>{stage}</strong></div><div><small>{"Funding ask" if role == "Founder" else "Funding limit"}</small><strong>₹{amount} lakh</strong></div></div>
+      <div class="person-details"><div><small>Stage</small><strong>{stage}</strong></div><div><small>{"Funding ask" if role == "Founder" else "Ticket range"}</small><strong>₹{amount} lakh</strong></div></div>
     </article>""", unsafe_allow_html=True)
