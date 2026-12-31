@@ -81,6 +81,39 @@ def refresh(data: Refresh):
     return session_result(call("POST", "/auth/v1/token?grant_type=refresh_token", json=data.model_dump()))
 
 
+class EmailOnly(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/recover")
+def recover_password(data: EmailOnly):
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    call("POST", "/auth/v1/recover", json={"email": data.email})
+    return {"ok": True, "message": "If an account exists for that email, a password reset link has been sent."}
+
+
+@router.post("/resend")
+def resend_confirmation(data: EmailOnly):
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    call("POST", "/auth/v1/resend", json={"type": "signup", "email": data.email})
+    return {"ok": True, "message": "If the email is awaiting confirmation, a new link has been sent."}
+
+
+@router.get("/oauth/google")
+def oauth_google(redirect_to: str = ""):
+    url, _ = settings()
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    from urllib.parse import urlencode
+    params = {"provider": "google"}
+    if redirect_to and (redirect_to.startswith("http://localhost") or redirect_to.startswith("https://")):
+        params["redirect_to"] = redirect_to
+    return {"provider": "google", "url": f"{url}/auth/v1/authorize?{urlencode(params)}"}
+
+
 def identity(authorization: str = Header(default="")):
     if not authorization.startswith("Bearer ") or not authorization[7:]:
         raise HTTPException(401, "Sign in required.")

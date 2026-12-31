@@ -79,3 +79,38 @@ class PilotTests(unittest.TestCase):
             extract_document("test.zip",b"x")
         with self.assertRaises(ValueError):
             extract_document("test.pdf",b"x"*(10*1024*1024+1))
+
+    def test_follow_up_questions_and_funding_gap(self):
+        from backend.intelligence import follow_up_questions
+        from backend.matching import rank_matches
+        qs = follow_up_questions("We build solar pumps for farmers.")
+        self.assertTrue(any("funding" in q.casefold() for q in qs))
+        founder = {"id": ID, "role": "Founder", "status": "approved", "sector": "Agri", "stage": "Seed", "location": "Delhi", "amount": 50, "name": "FarmA"}
+        investor = {"id": OTHER, "role": "Investor", "status": "approved", "sector": "Agri", "stage": "Seed", "location": "Delhi", "amount": 30, "minimum_amount": 10, "name": "FundA"}
+        ranked = rank_matches(founder, [investor])
+        self.assertFalse(ranked[0]["funding_compatible"])
+        self.assertEqual(ranked[0]["funding_gap"], 20.0)
+        self.assertIn("above max ticket", ranked[0]["funding_note"])
+
+    def test_auth_recovery_resend_and_oauth_url(self):
+        from backend import accounts
+        with patch.dict("os.environ", {"SUPABASE_URL": "https://demo.supabase.co", "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_123"}):
+            oauth = accounts.oauth_google(redirect_to="http://localhost:8501")
+        self.assertEqual(oauth["provider"], "google")
+        self.assertIn("provider=google", oauth["url"])
+        with patch.object(accounts, "config", return_value={"enabled": True}), patch.object(accounts, "call", return_value={}):
+            self.assertTrue(accounts.recover_password(accounts.EmailOnly(email="user@example.com"))["ok"])
+            self.assertTrue(accounts.resend_confirmation(accounts.EmailOnly(email="user@example.com"))["ok"])
+
+    def test_admin_analytics_requires_admin(self):
+        with self.assertRaises(HTTPException) as ctx:
+            pilot.admin_analytics(USER)
+        self.assertEqual(ctx.exception.status_code, 403)
+        admin = {"id": ID, "token": "test", "admin": True}
+        with patch.object(pilot, "table", side_effect=[
+            [{"role": "Founder", "status": "approved"}, {"role": "Investor", "status": "pending"}],
+            [{"status": "pending"}, {"status": "resolved"}],
+        ]):
+            stats = pilot.admin_analytics(admin)
+        self.assertEqual(stats["profiles_total"], 2)
+        self.assertEqual(stats["pending_reports"], 1)

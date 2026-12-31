@@ -133,3 +133,20 @@ def hide_profile(report_id: UUID, user=Depends(identity)):
     if not updated:
         raise HTTPException(409, "Profile is not currently approved.")
     return {"ok":True}
+
+
+@router.get("/admin/analytics")
+def admin_analytics(user=Depends(identity)):
+    ensure_admin(user)
+    profiles = table("GET", "fl_profiles", user, params={"select": "role,status"})
+    reports_rows = table("GET", "fl_reports", user, params={"select": "status"})
+    return {
+        "profiles_total": len(profiles),
+        "founders": sum(p["role"] == "Founder" for p in profiles),
+        "investors": sum(p["role"] == "Investor" for p in profiles),
+        "approved_profiles": sum(p["status"] == "approved" for p in profiles),
+        "pending_profiles": sum(p["status"] == "pending" for p in profiles),
+        "rejected_profiles": sum(p["status"] == "rejected" for p in profiles),
+        "reports_total": len(reports_rows),
+        "pending_reports": sum(r["status"] == "pending" for r in reports_rows),
+    }

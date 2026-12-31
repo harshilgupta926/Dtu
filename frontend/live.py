@@ -80,7 +80,23 @@ def login_screen(base):
             </section>""", unsafe_allow_html=True)
         with access:
             with st.container(key="auth_card"):
-                mode = st.radio("Account access", ["Sign in", "Register"], horizontal=True, label_visibility="collapsed")
+                mode = st.radio("Account access", ["Sign in", "Register", "Recover password"], horizontal=True, label_visibility="collapsed")
+                if mode == "Recover password":
+                    heading("Reset your password", "We will send a password recovery link to your registered email.")
+                    with st.form("recover_form", clear_on_submit=True, border=False):
+                        rec_email = st.text_input("Email", placeholder="name@example.com")
+                        rec_submit = st.form_submit_button("Send reset link", type="primary", use_container_width=True)
+                    if rec_submit:
+                        if "@" not in rec_email:
+                            st.error("Enter a valid email address.")
+                        else:
+                            try:
+                                res = api(base, "POST", "/account/recover", {"email": rec_email.strip()}, False)
+                                st.success(res.get("message", "Password reset link sent if the account exists."))
+                            except WorkspaceError as exc:
+                                st.error(str(exc))
+                    st.caption("Remembered your password? Switch to Sign in above.")
+                    return
                 heading("Welcome back" if mode == "Sign in" else "Create your account",
                         "Sign in to your workspace." if mode == "Sign in" else "Start with your email address and a password.")
                 with st.form("login", clear_on_submit=True, border=False):
@@ -101,8 +117,27 @@ def login_screen(base):
                             st.session_state["confirmation_sent"] = True
                     except WorkspaceError as exc:
                         st.error(str(exc))
+                if mode == "Sign in":
+                    try:
+                        oauth = api(base, "GET", "/account/oauth/google", authenticated=False)
+                        if oauth.get("url"):
+                            st.link_button("Continue with Google", oauth["url"], use_container_width=True)
+                            st.caption("Google OAuth requires the Google provider to be enabled in Supabase Auth.")
+                    except WorkspaceError:
+                        pass
                 if st.session_state.get("confirmation_sent"):
                     st.success("Check your inbox or spam for the confirmation link, then choose Sign in.")
+                    with st.expander("Didn't receive the confirmation email?"):
+                        resend_email = st.text_input("Resend to email", key="resend_email", placeholder="name@example.com")
+                        if st.button("Resend confirmation link", use_container_width=True):
+                            if "@" not in resend_email:
+                                st.error("Enter a valid email address.")
+                            else:
+                                try:
+                                    res = api(base, "POST", "/account/resend", {"email": resend_email.strip()}, False)
+                                    st.success(res.get("message", "Confirmation link sent if eligible."))
+                                except WorkspaceError as exc:
+                                    st.error(str(exc))
                 elif mode == "Register":
                     st.caption("New passwords are checked against known data breaches before registration. Only a short hash prefix is shared with the password-check service. Confirm your email before signing in.")
                 else:
@@ -134,8 +169,22 @@ def render(base):
                 st.rerun()
         profile = me["profile"]
         if me["admin"]:
-            if st.sidebar.radio("Reviewer workspace", ["Profile review", "Abuse reports"]) == "Abuse reports":
+            admin_nav = st.sidebar.radio("Reviewer workspace", ["Profile review", "Abuse reports", "Analytics"])
+            if admin_nav == "Abuse reports":
                 render_reports(base)
+                return
+            if admin_nav == "Analytics":
+                heading("Platform analytics", "Summary of reviewed profiles and moderation activity.")
+                stats = api(base, "GET", "/account/admin/analytics")
+                m1, m2, m3, m4 = st.columns(4)
+                m1.metric("Total profiles", stats["profiles_total"])
+                m2.metric("Founders", stats["founders"])
+                m3.metric("Investors", stats["investors"])
+                m4.metric("Pending reports", stats["pending_reports"])
+                m5, m6, m7 = st.columns(3)
+                m5.metric("Approved", stats["approved_profiles"])
+                m6.metric("Pending review", stats["pending_profiles"])
+                m7.metric("Rejected", stats["rejected_profiles"])
                 return
             heading("Profile review", "Review business information before it becomes discoverable. Approval does not certify identity or investment quality.")
             pending = api(base, "GET", "/account/reviews")
@@ -219,9 +268,12 @@ def render(base):
         c2.metric("Saved profiles", sum(p["id"] in saved for p in candidates))
         c3.metric("Funding fit", sum(r["funding_compatible"] for r in matches))
         query = st.text_input("Search by name, sector or city", placeholder="Search profiles…").strip().casefold()
-        only_saved = st.checkbox("Shortlist only")
-        funding_only = st.checkbox("Funding range aligned only")
+        f1, f2, f3 = st.columns(3)
+        stage_filter = f1.selectbox("Stage filter", ["All", "Seed", "Early", "Growth"])
+        only_saved = f2.checkbox("Shortlist only")
+        funding_only = f3.checkbox("Funding range aligned only")
         visible = [p for p in candidates if query in (" ".join([p["name"],p["sector"],p["location"]])).casefold()
+                   and (stage_filter == "All" or p["stage"] == stage_filter)
                    and (not only_saved or p["id"] in saved)
                    and (not funding_only or scores.get(p["id"], {}).get("funding_compatible", False))]
         if not visible:
@@ -235,10 +287,11 @@ def render(base):
                     item = scores[p["id"]]
                     st.progress(item["score"]/100, text=f'{item["score"]}/100 criteria score')
                     st.caption(" · ".join(item["reasons"]))
+                    note = item.get("funding_note")
                     if item["funding_compatible"]:
-                        st.success("Funding range aligned")
+                        st.success(note or "Funding range aligned")
                     else:
-                        st.warning("Funding ask is outside the stated investor range.")
+                        st.warning(note or "Funding ask is outside the stated investor range.")
                 is_saved = p["id"] in saved
                 if st.button("Remove from shortlist" if is_saved else "Save to shortlist", key="save_"+p["id"], use_container_width=True):
                     api(base,"DELETE" if is_saved else "PUT","/account/shortlist/"+p["id"])
@@ -383,14 +436,17 @@ def render_pitch(base):
                               placeholder="Who are your customers? What problem do you solve?")
         if st.button("Create editable template", disabled=not source.strip(), use_container_width=True):
             from backend.intelligence import local_pitch_template
-            st.session_state.live_draft = local_pitch_template(source)["pitch"][:30000]
+            tpl = local_pitch_template(source)
+            st.session_state.live_draft = tpl["pitch"][:30000]
             st.session_state.live_pitch_mode = "Local template"
+            st.session_state.live_follow_ups = tpl.get("follow_up_questions", [])
         consent = st.checkbox("I agree to send this text to Google Gemini for pitch generation.")
         if st.button("Generate with Gemini", disabled=not consent or not source.strip(), use_container_width=True):
             with st.spinner("Preparing pitch…"):
                 result = api(base,"POST","/account/pitch/generate",{"text":source,"use_ai":True})
                 st.session_state.live_draft = result["pitch"][:30000]
                 st.session_state.live_pitch_mode = result["mode"]
+                st.session_state.live_follow_ups = result.get("follow_up_questions", [])
     with b:
         st.subheader("Pitch draft")
         if st.session_state.get("live_pitch_mode"):
@@ -401,6 +457,12 @@ def render_pitch(base):
             st.success("Pitch saved.")
         if draft:
             st.download_button("Download pitch",draft,"founderlink-pitch.txt",use_container_width=True)
+    if st.session_state.get("live_follow_ups"):
+        with st.container(border=True):
+            st.subheader("Follow-up questions to strengthen your pitch")
+            st.caption("We never invent business statistics or funding details. Answer these to clarify missing information:")
+            for q in st.session_state.live_follow_ups:
+                st.markdown(f"- {q}")
     st.caption("Private drafts are never automatically shared. Review all amounts, currency and claims before sharing.")
 
 
