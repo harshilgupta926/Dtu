@@ -69,3 +69,37 @@ In **Connections**, opt in to share your confirmed sign-in email with accepted c
 New registrations through FounderLink FastAPI are checked with the free Have I Been Pwned Pwned Passwords range API. Only the first five hexadecimal characters of a SHA-1 lookup hash are sent over HTTPS, with response padding requested. Full passwords, full hashes and email addresses are not sent to that service. Known exposed passwords are rejected. If the provider is unavailable, registration fails closed with a retry message; existing sign-in is unchanged. The backend needs outbound HTTPS access to api.pwnedpasswords.com.
 
 This is an application-level check, **not** Supabase's native leaked-password protection. Direct calls to Supabase Auth bypass it, so the Supabase advisor warning remains until native protection is enabled on an eligible paid plan. No billing or authentication configuration was changed. Automated tests mock the external range service.
+
+## Phase 5 — Complete platform features
+
+Apply `database/phase5.sql` once after `phase3.sql`, `phase4.sql`, and `phase4_contact_binding.sql`. It adds `fl_shared_pitches` and `fl_reports` with strict RLS policies and deletes no existing data.
+
+### Environment variables (Windows CMD)
+
+```cmd
+set "SUPABASE_URL=https://YOUR-PROJECT.supabase.co"
+set "SUPABASE_PUBLISHABLE_KEY=YOUR-PUBLISHABLE-KEY"
+set "GEMINI_API_KEY=YOUR-GEMINI-KEY"
+set "GEMINI_MODEL=gemini-2.5-flash"
+set "WHISPER_MODEL=tiny"
+```
+
+### What is verified vs. requires external configuration
+
+| Feature | Status |
+|---|---|
+| Two-sided matching with funding gap calculation & filters | Verified via unit tests |
+| Pitch Studio template fallback & missing-detail follow-up questions | Verified via unit tests |
+| Password recovery & resend confirmation endpoints | Verified via mocked unit tests (live email requires Supabase SMTP) |
+| Google OAuth authorize URL generation | Verified via unit tests (requires Google OAuth client in Supabase Dashboard) |
+| Gemini structured pitch generation | Requires `GEMINI_API_KEY` |
+| Whisper multilingual voice transcription | Requires `requirements-voice.txt` (`faster-whisper`) and model download |
+| Shared pitches, abuse reporting & admin moderation/analytics | Backend & RLS migration verified via unit tests; apply `database/phase5.sql` in Supabase |
+| Streamlit UI tests (`test_live_ui`, `test_workspace`) | Require `pip install -r requirements.txt` |
+
+### Free-tier deployment
+
+- **Backend**: Deploy FastAPI (`uvicorn backend.main:app --host 0.0.0.0 --port $PORT`) on Render / Railway / Fly.io free tier with the environment variables above.
+- **Frontend**: Deploy Streamlit (`streamlit run frontend/app.py`) on Streamlit Community Cloud pointing to the deployed backend URL.
+- **Database & Auth**: Existing Supabase free-tier project with `phase3.sql`, `phase4.sql`, `phase4_contact_binding.sql`, and `phase5.sql` applied.
+

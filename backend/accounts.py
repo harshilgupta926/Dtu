@@ -81,6 +81,39 @@ def refresh(data: Refresh):
     return session_result(call("POST", "/auth/v1/token?grant_type=refresh_token", json=data.model_dump()))
 
 
+class EmailOnly(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    email: str = Field(min_length=3, max_length=254)
+
+
+@router.post("/recover")
+def recover_password(data: EmailOnly):
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    call("POST", "/auth/v1/recover", json={"email": data.email})
+    return {"ok": True, "message": "If an account exists for that email, a password reset link has been sent."}
+
+
+@router.post("/resend")
+def resend_confirmation(data: EmailOnly):
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    call("POST", "/auth/v1/resend", json={"type": "signup", "email": data.email})
+    return {"ok": True, "message": "If the email is awaiting confirmation, a new link has been sent."}
+
+
+@router.get("/oauth/google")
+def oauth_google(redirect_to: str = ""):
+    url, _ = settings()
+    if not config()["enabled"]:
+        raise HTTPException(503, "Live workspace has not been configured.")
+    from urllib.parse import urlencode
+    params = {"provider": "google"}
+    if redirect_to and (redirect_to.startswith("http://localhost") or redirect_to.startswith("https://")):
+        params["redirect_to"] = redirect_to
+    return {"provider": "google", "url": f"{url}/auth/v1/authorize?{urlencode(params)}"}
+
+
 def identity(authorization: str = Header(default="")):
     if not authorization.startswith("Bearer ") or not authorization[7:]:
         raise HTTPException(401, "Sign in required.")
@@ -329,3 +362,111 @@ def change_connection(connection_id: UUID, data: ConnectionAction, user=Depends(
     if not updated:
         raise HTTPException(409, "Connection changed. Refresh and try again.")
     return {"ok":True}
+
+
+# --- Phase 5: Shared pitches, abuse reporting & admin analytics ---
+
+class SharedPitchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(default="Shared Pitch", min_length=1, max_length=160)
+    content: str = Field(min_length=1, max_length=30000)
+
+
+@router.get("/connections/{connection_id}/pitch")
+def get_shared_pitch(connection_id: UUID, user=Depends(identity)):
+    member(user)
+    rows = table("GET", "fl_shared_pitches", user, params={"connection_id": "eq." + str(connection_id)})
+    return rows[0] if rows else None
+
+
+@router.put("/connections/{connection_id}/pitch")
+def share_pitch(connection_id: UUID, data: SharedPitchInput, user=Depends(identity)):
+    member(user)
+    p = own_profile(user)
+    if not p or p["role"] != "Founder" or p["status"] != "approved":
+        raise HTTPException(403, "An approved Founder profile is required to share a pitch.")
+    rows = table("GET", "fl_connections", user, params={"id": "eq." + str(connection_id)})
+    if not rows or rows[0]["founder_id"] != user["id"] or rows[0]["status"] != "accepted":
+        raise HTTPException(404, "Accepted connection not found.")
+    from datetime import datetime, timezone
+    payload = {
+        "connection_id": str(connection_id),
+        "founder_id": user["id"],
+        "investor_id": rows[0]["investor_id"],
+        "title": data.title,
+        "content": data.content,
+        "shared_at": datetime.now(timezone.utc).isoformat(),
+    }
+    table("POST", "fl_shared_pitches", user, json=payload,
+          headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
+    return {"ok": True}
+
+
+@router.delete("/connections/{connection_id}/pitch")
+def unshare_pitch(connection_id: UUID, user=Depends(identity)):
+    member(user)
+    table("DELETE", "fl_shared_pitches", user, params={"connection_id": "eq." + str(connection_id), "founder_id": "eq." + user["id"]})
+    return {"ok": True}
+
+
+class ReportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    target_id: UUID
+    reason: Literal["spam", "misleading_info", "harassment", "inappropriate_content", "other"]
+    details: str = Field(default="", max_length=1000)
+
+
+@router.post("/reports")
+def submit_report(data: ReportInput, user=Depends(identity)):
+    member(user)
+    if str(data.target_id) == user["id"]:
+        raise HTTPException(400, "You cannot report your own profile.")
+    table("POST", "fl_reports", user, json={
+        "reporter_id": user["id"],
+        "target_id": str(data.target_id),
+        "reason": data.reason,
+        "details": data.details,
+    }, headers={"Prefer": "return=minimal"})
+    return {"ok": True}
+
+
+class ReportModeration(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    status: Literal["reviewed", "dismissed"]
+    resolution_note: str = Field(default="", max_length=500)
+
+
+@router.get("/admin/reports")
+def admin_reports(user=Depends(identity)):
+    ensure_admin(user)
+    return table("GET", "fl_reports", user, params={"order": "created_at.desc"})
+
+
+@router.patch("/admin/reports/{report_id}")
+def moderate_report(report_id: UUID, data: ReportModeration, user=Depends(identity)):
+    ensure_admin(user)
+    from datetime import datetime, timezone
+    result = table("PATCH", "fl_reports", user,
+                   params={"id": "eq." + str(report_id)},
+                   json={**data.model_dump(), "updated_at": datetime.now(timezone.utc).isoformat()},
+                   headers={"Prefer": "return=representation"})
+    if not result:
+        raise HTTPException(404, "Report not found.")
+    return result[0]
+
+
+@router.get("/admin/analytics")
+def admin_analytics(user=Depends(identity)):
+    ensure_admin(user)
+    profiles = table("GET", "fl_profiles", user, params={"select": "role,status"})
+    reports = table("GET", "fl_reports", user, params={"select": "status"})
+    return {
+        "profiles_total": len(profiles),
+        "founders": sum(p["role"] == "Founder" for p in profiles),
+        "investors": sum(p["role"] == "Investor" for p in profiles),
+        "pending_profiles": sum(p["status"] == "pending" for p in profiles),
+        "approved_profiles": sum(p["status"] == "approved" for p in profiles),
+        "rejected_profiles": sum(p["status"] == "rejected" for p in profiles),
+        "reports_total": len(reports),
+        "open_reports": sum(r["status"] == "open" for r in reports),
+    }
