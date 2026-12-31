@@ -69,3 +69,19 @@ In **Connections**, opt in to share your confirmed sign-in email with accepted c
 New registrations through FounderLink FastAPI are checked with the free Have I Been Pwned Pwned Passwords range API. Only the first five hexadecimal characters of a SHA-1 lookup hash are sent over HTTPS, with response padding requested. Full passwords, full hashes and email addresses are not sent to that service. Known exposed passwords are rejected. If the provider is unavailable, registration fails closed with a retry message; existing sign-in is unchanged. The backend needs outbound HTTPS access to api.pwnedpasswords.com.
 
 This is an application-level check, **not** Supabase's native leaked-password protection. Direct calls to Supabase Auth bypass it, so the Supabase advisor warning remains until native protection is enabled on an eligible paid plan. No billing or authentication configuration was changed. Automated tests mock the external range service.
+
+## Phase 5 — pilot completion
+
+Apply `database/phase5.sql` once after Phase 4. This migration has been applied to the existing FounderLink Supabase project. Run `database/test_phase5.sql` to verify access controls (the transaction rolls back all test records).
+
+- Founders now have guided pitch questions, local document import (PDF/PPTX), optional local Whisper voice transcription, explicitly consented Gemini generation and private saved drafts. The editable template works without any AI credentials. Source text remains editable and unverified figures must be confirmed by the founder. Audio requires the optional voice dependencies and a working Whisper model download.
+- An approved founder may share a **separate, redacted pitch snapshot** with an accepted investor in Connections. Private drafts never automatically become shared. Only the founder can withdraw a snapshot. The investor loses future access if the connection is revoked, the founder withdraws it, or either profile ceases to be approved. Previously copied information cannot be recalled.
+- Members can report a profile or connection privately and track status in My reports. Reviewers can inspect reports, dismiss/resolve them and hide reported approved profiles pending revision. Reports are limited to one per reporter/target pair in this pilot. Reviewers cannot see private pitch snapshots.
+- Discovery includes a funding-compatible-only filter. The score remains an explainable criteria score, not a probability of funding.
+- Existing accounts, approval requirements, demo mode and handshake behavior are preserved.
+
+### Release verification
+
+Run the existing Windows setup commands, then run `.venv\Scripts\python -m unittest discover -s tests`. Run both database rollback test files after migrations. For a real pilot, test email confirmation, sign-in, a reviewer and two distinct consenting confirmed accounts. Test actual Gemini and microphone transcription only when the required provider key/model is available. Google OAuth still requires an authorized Google OAuth client plus a secure callback/linking implementation; it is not simulated. Password recovery, external email delivery, native breached-password protection, and public HTTPS deployment are separate tasks. The free-tier application-level password check remains in place. No provider billing or subscription changes are required for the core workflow.
+
+Before public deployment, restrict the API to trusted frontend traffic or add a production rate limiter (including demo AI/transcription routes), configure SMTP and HTTPS, and conduct an abuse/privacy review. This is a functional pilot, not production certification.

@@ -22,10 +22,14 @@ def transcribe(data, language=None):
         return {"text": " ".join(s.text.strip() for s in segments), "language": info.language}
 
 
+def local_pitch_template(text):
+    return {"mode": "local template", "pitch": f"Business concept:\n{text}\n\nProblem: [confirm]\nSolution: [confirm]\nTarget market: [confirm]\nBusiness model: [confirm]\nEvidence / traction: [confirm]\nFunding ask: [confirm amount and currency]\nUse of funds: [confirm]\nNext steps: [confirm]"}
+
+
 def generate_pitch(text):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
-        return {"mode": "local template", "pitch": f"Business concept:\n{text}\n\nProblem: [confirm]\nSolution: [confirm]\nTarget market: [confirm]\nFunding ask: [confirm]\nNext steps: [confirm]"}
+        return local_pitch_template(text)
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     response = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",

@@ -56,3 +56,6 @@ async def speech(request: Request, language: str | None = None):
 
 from backend.accounts import router as accounts_router
 app.include_router(accounts_router)
+
+from backend.pilot import router as pilot_router
+app.include_router(pilot_router)
