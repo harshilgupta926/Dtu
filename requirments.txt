@@ -1,3 +1,0 @@
-faster-whisper
-av<19
-google-genai
