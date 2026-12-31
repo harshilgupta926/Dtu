@@ -38,26 +38,33 @@ def transcribe(data, language=None):
         return {"text": " ".join(s.text.strip() for s in segments), "language": info.language}
 
 
+def follow_up_questions(text):
+    """Identify missing business details without fabricating facts."""
+    lower = text.casefold()
+    checks = [
+        (["problem", "pain", "challenge", "issue", "struggle"], "What specific problem are your customers facing today?"),
+        (["customer", "user", "market", "audience", "segment", "buyer"], "Who is your primary target customer or market segment?"),
+        (["revenue", "price", "pricing", "charge", "subscription", "margin", "model"], "How does your business make money (pricing or revenue model)?"),
+        (["traction", "pilot", "paying", "waitlist", "growth", "users"], "What real evidence or traction do you have so far (or state clearly if pre-launch)?"),
+        (["funding", "raise", "lakh", "crore", "usd", "capital", "ask", "ticket"], "How much funding are you raising, and is it equity, grant, or debt?"),
+        (["use of funds", "spend", "allocation", "runway", "hiring", "milestone"], "How will you use the funds over the next 6–12 months?"),
+    ]
+    return [question for keywords, question in checks if not any(k in lower for k in keywords)]
+
+
+def local_pitch_template(text):
+    return {
+        "mode": "local template",
+        "pitch": f"Business concept:\n{text}\n\nProblem: [confirm]\nSolution: [confirm]\nTarget market: [confirm]\nBusiness model: [confirm]\nEvidence / traction: [confirm]\nFunding ask: [confirm amount and currency]\nUse of funds: [confirm]\nNext steps: [confirm]",
+        "follow_up_questions": follow_up_questions(text),
+    }
+
+
 def generate_pitch(text):
     """Streamline raw founder/investor input into a structured pitch."""
     key = os.getenv("GEMINI_API_KEY")
     if not key:
-        return {
-            "mode": "local template",
-            "pitch": (
-                "[MISSING DATA]\n- Industry/sector: unknown\n- Stage: unknown\n- Ask: unknown\n"
-                "- Target market/customers: unknown\n- Traction/metrics: unknown\n\n"
-                "[INDUSTRY / SECTOR]\nUnknown\n\n"
-                "[STAGE]\nUnknown\n\n"
-                "[THE ASK]\nUnknown\n\n"
-                "[CORE OBJECTIVE / VALUE PROP]\n"
-                f"{text.strip()}\n\n"
-                "[CLEANED PITCH]\n"
-                f"Concept: {text.strip()}\n"
-                "Problem: Unknown. Solution: Unknown. Market: Unknown. "
-                "Business model: Unknown. Funding ask: Unknown. Next steps: Unknown."
-            ),
-        }
+        return local_pitch_template(text)
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     response = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -71,7 +78,11 @@ def generate_pitch(text):
     )
     response.raise_for_status()
     parts = response.json()["candidates"][0]["content"]["parts"]
-    return {"mode": "Gemini", "pitch": "\n".join(p["text"] for p in parts if "text" in p).strip()}
+    return {
+        "mode": "Gemini",
+        "pitch": "\n".join(p["text"] for p in parts if "text" in p).strip(),
+        "follow_up_questions": follow_up_questions(text),
+    }
 
 
 def tokens(text):
