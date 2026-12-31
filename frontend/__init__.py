@@ -1,0 +1,1 @@
+"""FounderLink Streamlit frontend package."""
